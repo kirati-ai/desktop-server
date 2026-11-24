@@ -11,8 +11,8 @@
     <ApplicationIcon>app_icon.ico</ApplicationIcon>
     <Product>Monrak Desktop Server Lite</Product>
     <Company>Monrak Net</Company>
-    <Authors>Kirati Kittikhun</Authors>
-    <Copyright>Copyright © 2026 Kirati Kittikhun</Copyright>
+    <Authors>Monrak Net (Kirati Kittikhun)</Authors>
+    <Copyright>Copyright © 2026 Monrak Net (Kirati Kittikhun)</Copyright>
     <Description>Integrated Next-Gen AI-Ready PHP Environment Setup Engine (Lite Edition).</Description>
   </PropertyGroup>
 

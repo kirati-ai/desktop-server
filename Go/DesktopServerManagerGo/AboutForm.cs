@@ -25,7 +25,7 @@ public partial class AboutForm : Form
             lblAuthors.Text = $"Compiled by {assembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company ?? "Monrak Net"}";
             string desc = assembly.GetCustomAttribute<AssemblyDescriptionAttribute>()?.Description ?? "Next-Gen AI-Ready PHP Environment powered by Go & RoadRunner.";
             txtDescription.Text = desc.Replace("|", Environment.NewLine);
-            lblCopyright.Text = assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? "Copyright © 2026 Kirati Kittikhun";
+            lblCopyright.Text = assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? "Copyright © 2026 Monrak Net (Kirati Kittikhun)";
         }
         catch (Exception)
         {
