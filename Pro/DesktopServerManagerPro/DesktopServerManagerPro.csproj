@@ -10,7 +10,7 @@
     <AssemblyName>DesktopServerManagerPro</AssemblyName>
     <RootNamespace>DesktopServerManagerPro</RootNamespace>
     <ApplicationIcon>app_icon.ico</ApplicationIcon>
-    <Version>2.0.0</Version>
+    <Version>2.0.1</Version>
     <Authors>Monrak Net (Kirati Kittikhun)</Authors>
     <Company>Monrak Net</Company>
     <Product>Desktop Server Pro</Product>

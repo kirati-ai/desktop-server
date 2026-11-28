@@ -572,7 +572,7 @@ public partial class MainForm : Form
             using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopServerGo"))
             {
                 key.SetValue("DisplayName", "Monrak Desktop Server Go!");
-                key.SetValue("DisplayVersion", "1.0.1");
+                key.SetValue("DisplayVersion", "2.0.1");
                 key.SetValue("Publisher", "Monrak Net");
                 key.SetValue("UninstallString", $"\"{uninstallerPath}\" /uninstall");
                 key.SetValue("DisplayIcon", uninstallerPath);
@@ -1073,7 +1073,7 @@ plugin-dir={Path.Combine(mariaRoot, "lib", "plugin").Replace("\\", "/")}
     },
     ""config"": {
         ""platform"": {
-            ""php"": ""8.4.25""
+            ""php"": ""8.4.28""
         }
     }
 }";

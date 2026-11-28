@@ -95,16 +95,8 @@ Not every component ships in every edition — see the [comparison](#-version-co
 > [!IMPORTANT]
 > **Source Builds**: If you are building from source, please refer to the **[BUILD_GUIDE.md](BUILD_GUIDE.md)** for binary dependency instructions (Apache, PHP, etc.), as these are not bundled in the core repository due to size constraints.
 
----
-
-## 💖 Support the Project
-
-If **Monrak DesktopServer** helps you build better apps faster, consider supporting its development. Your contributions help keep the project alive and growing.
-
-<div align="center">
-  <img src="docs/images/promptpay.png" width="300" alt="Support via PromptPay">
-  <p><i>Support via PromptPay (Thailand)</i></p>
-</div>
+> [!NOTE]
+> **What's new**: every release and the PHP builds it bundles are listed in **[CHANGELOG.md](CHANGELOG.md)**. Latest: **2.0.1** (PHP 8.4.28 / 8.2.36 security update).
 
 ---
 
