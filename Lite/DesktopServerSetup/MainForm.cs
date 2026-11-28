@@ -176,7 +176,7 @@ namespace DesktopServerSetup
 
                 // Setup Components from Embedded Resources
                 await SetupComponentFromResource(rootPath, "Apache 2.4", "apache24_tmp.zip", "apache24", 10, 30);
-                await SetupComponentFromResource(rootPath, "PHP 7.4", "php74.zip", "php74", 30, 50);
+                await SetupComponentFromResource(rootPath, "PHP 8.4", "php84.zip", PhpFolder, 30, 50);
                 await SetupComponentFromResource(rootPath, "MySQL 8.4 LTS", "mysql80_tmp.zip", "mysql80", 50, 80);
                 await SetupComponentFromResource(rootPath, "phpMyAdmin", "pma_tmp.zip", "phpmyadmin", 80, 90);
 
@@ -193,7 +193,7 @@ namespace DesktopServerSetup
                 Log("DesktopServerManager deployed successfully.");
 
                 // Register PHP to Path
-                string phpPath = Path.Combine(rootPath, "php74");
+                string phpPath = Path.Combine(rootPath, PhpFolder);
                 RegisterPhpToPath(phpPath);
 
                 UpdateStatus("Registering Uninstaller...", 98);
@@ -225,7 +225,7 @@ namespace DesktopServerSetup
                 // Apply initial security with empty password by default (User preference: Password = NO)
                 await ApplyDatabaseSecurity(rootPath, "");
 
-                // Apache 2.4 (VS18) and PHP 7.4 need the Microsoft Visual C++ 2015-2026 runtime
+                // Apache 2.4 (VS18) and PHP 8.4 need the Microsoft Visual C++ 2015-2026 runtime
                 // (14.50 or newer). Silent; Windows skips it when the same or a newer one is there.
                 UpdateStatus("Installing Visual C++ runtime...", 99);
                 if (!InstallVcRuntime("vc_redist.x64.exe", "Visual C++ 2015-2026"))
@@ -442,13 +442,21 @@ namespace DesktopServerSetup
             if (File.Exists(oldPmaConfig)) keptPmaConfig = File.ReadAllText(oldPmaConfig);
 
             // PHP
-            string phpTmp = Path.Combine(root, "php74_tmp");
-            string phpDest = Path.Combine(root, "php74");
+            string phpTmp = Path.Combine(root, PhpFolder + "_tmp");
+            string phpDest = Path.Combine(root, PhpFolder);
             if (Directory.Exists(phpTmp))
             {
                 Log("Moving PHP...");
                 MoveFolderIfExists(phpTmp, phpDest, false);
                 DeleteDirectoryIgnoreError(phpTmp);
+
+                // Up to 2.1.0 Lite ran PHP 7.4 from php74; nothing points there any more.
+                string oldPhp = Path.Combine(root, OldPhpFolder);
+                if (Directory.Exists(oldPhp) && File.Exists(Path.Combine(phpDest, "php.exe")))
+                {
+                    Log("Removing the previous PHP 7.4 folder (php74)...");
+                    DeleteDirectoryIgnoreError(oldPhp);
+                }
             }
 
             // phpMyAdmin
@@ -471,6 +479,11 @@ namespace DesktopServerSetup
         // phpMyAdmin settings found before the folders were replaced, so a user who gave root a
         // password (and wrote it there) is not locked out of the databases that were kept.
         private string? keptPmaConfig;
+
+        // Lite's one PHP: 8.4 from 2.2.0 (PHP 7.4 reached end of life in November 2022). The
+        // Manager opens php84\php.ini too. OldPhpFolder is only cleaned up on upgrade.
+        private const string PhpFolder = "php84";
+        private const string OldPhpFolder = "php74";
 
         // Runs one bundled Microsoft redistributable silently. Exit codes that mean "fine": 0, 1638
         // (this or a newer version is already installed), 3010 and 1641 (done, restart pending).
@@ -565,7 +578,7 @@ namespace DesktopServerSetup
         {
             Log("Configuring Apache and PHP...");
             string httpdConf = Path.Combine(root, @"apache24\conf\httpd.conf");
-            string phpPath = Path.Combine(root, "php74");
+            string phpPath = Path.Combine(root, PhpFolder);
             if (File.Exists(httpdConf) && Directory.Exists(phpPath))
             {
                 string content = File.ReadAllText(httpdConf);
@@ -636,12 +649,12 @@ namespace DesktopServerSetup
                 if (hasPhpModule)
                 {
                     content = System.Text.RegularExpressions.Regex.Replace(content,
-                        @"^\s*LoadModule\s+php\d?_module\s+"".*""", $"LoadModule php7_module \"{phpPathUrl}/php7apache2_4.dll\"",
+                        @"^\s*LoadModule\s+php\d?_module\s+"".*""", $"LoadModule php_module \"{phpPathUrl}/php8apache2_4.dll\"",
                         System.Text.RegularExpressions.RegexOptions.Multiline);
                 }
                 if (!hasIniDir && !hasPhpModule)
                 {
-                    content += $"\n# PHP 7.4 Integration\nPHPIniDir \"{phpPathUrl}\"\nLoadModule php7_module \"{phpPathUrl}/php7apache2_4.dll\"\n";
+                    content += $"\n# PHP 8.4 Integration\nPHPIniDir \"{phpPathUrl}\"\nLoadModule php_module \"{phpPathUrl}/php8apache2_4.dll\"\n";
                 }
                 if (!content.Contains("AddType application/x-httpd-php"))
                 {
@@ -709,7 +722,7 @@ namespace DesktopServerSetup
                 using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopServerLite"))
                 {
                     key.SetValue("DisplayName", "Monrak Desktop Server Lite");
-                    key.SetValue("DisplayVersion", "2.1.0");
+                    key.SetValue("DisplayVersion", "2.2.0");
                     key.SetValue("Publisher", "Monrak Net");
                     key.SetValue("UninstallString", $"\"{uninstallerPath}\" /uninstall");
                     key.SetValue("DisplayIcon", uninstallerPath);
@@ -890,6 +903,18 @@ del ""%~f0""
                 const string pathKey = "Path";
                 var scope = EnvironmentVariableTarget.User;
                 string currentPath = Environment.GetEnvironmentVariable(pathKey, scope) ?? "";
+
+                // An install from before 2.2.0 put its php74 folder on the Path; that folder is gone now,
+                // and left first on the Path it would still shadow the new PHP 8.4 in a terminal.
+                string oldPhp = Path.Combine(Path.GetDirectoryName(phpPath) ?? "", OldPhpFolder);
+                var entries = currentPath.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+                int removed = entries.RemoveAll(p => p.Trim().TrimEnd('\\').Equals(oldPhp, StringComparison.OrdinalIgnoreCase));
+                if (removed > 0)
+                {
+                    currentPath = string.Join(";", entries);
+                    Environment.SetEnvironmentVariable(pathKey, currentPath, scope);
+                    Log($"Removed the old PHP 7.4 entry from Path: {oldPhp}");
+                }
 
                 if (!currentPath.Split(';').Any(p => p.Trim().Equals(phpPath, StringComparison.OrdinalIgnoreCase)))
                 {

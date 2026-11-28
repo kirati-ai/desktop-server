@@ -149,7 +149,7 @@ public partial class MainForm : Form
         btnEditApacheConfig.Click += (s, e) => OpenFileWithNotepad(Path.Combine(rootPath, @"apache24\conf\httpd.conf"));
         btnOpenApacheLog.Click += (s, e) => OpenFileWithNotepad(Path.Combine(rootPath, @"apache24\logs\error.log"));
         btnEditMySQLConfig.Click += (s, e) => OpenFileWithNotepad(Path.Combine(rootPath, @"mysql80\my.ini"));
-        btnEditPHPConfig.Click += (s, e) => OpenFileWithNotepad(Path.Combine(rootPath, @"php74\php.ini"));
+        btnEditPHPConfig.Click += (s, e) => OpenFileWithNotepad(Path.Combine(rootPath, @"php84\php.ini"));
         btnOpenMySQLLog.Click += (s, e) => OpenMySQLLog();
 
         aboutUsToolStripMenuItem.Click += (s, e) => Process.Start(new ProcessStartInfo("https://monrak.net") { UseShellExecute = true });

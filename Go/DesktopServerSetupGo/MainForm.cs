@@ -663,7 +663,7 @@ public partial class MainForm : Form
             using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopServerGo"))
             {
                 key.SetValue("DisplayName", "Monrak Desktop Server Go!");
-                key.SetValue("DisplayVersion", "2.1.0");
+                key.SetValue("DisplayVersion", "2.2.0");
                 key.SetValue("Publisher", "Monrak Net");
                 key.SetValue("UninstallString", $"\"{uninstallerPath}\" /uninstall");
                 key.SetValue("DisplayIcon", uninstallerPath);

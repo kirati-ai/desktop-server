@@ -2,6 +2,19 @@
 
 Every release of Monrak Desktop Server, newest first. All three editions (Lite, Pro, Go) share one version number.
 
+## 2.2.0 — 2026-11-28
+
+**Lite moves from PHP 7.4 to PHP 8.4.28.** PHP 7.4 reached end of life in November 2022 and has had no security
+fixes since; PHP 8.4 is supported until the end of 2028. Lite now ships the official
+`php-8.4.28-Win32-vs17-x64.zip` (SHA-256 `59ccaa095d0f0c3fbb9f7e2bfd86713ebac032d5783cc22bc8934e2285629999`) in a
+`php84` folder, loaded by Apache as `php_module` (`php8apache2_4.dll`).
+
+- Upgrading a Lite install replaces `php74` with `php84`: Apache's `httpd.conf` is repointed, the old folder is
+  removed, and the old `php74` entry is taken off your user Path (the new one is added) so a terminal finds PHP 8.4.
+  Your `www` projects and MySQL databases are kept, as in 2.1.0.
+- Projects that still need PHP 7.4 (or 5.6) can use **Pro**, which keeps every version side by side.
+- Pro and Go are unchanged apart from the version number.
+
 ## 2.1.0 — 2026-11-28
 
 Every bundled component brought up to its latest release, three new PHP versions in Pro, and reinstalling

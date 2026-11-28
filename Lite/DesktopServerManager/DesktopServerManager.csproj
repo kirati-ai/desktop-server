@@ -9,11 +9,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DesktopServerManager</AssemblyName>
     <RootNamespace>DesktopServerManager</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <Authors>Monrak Net (Kirati Kittikhun)</Authors>
     <Company>Monrak Net</Company>
     <Product>Desktop Server</Product>
-    <Description>Next-Gen Local Standard Environment.|A powerful, easy-to-use professional stack for Windows users.|Features integrated Apache 2.4, MySQL 8.4 LTS and PHP 7.4.|Built for performance, security, and the future of local development.</Description>
+    <Description>Next-Gen Local Standard Environment.|A powerful, easy-to-use professional stack for Windows users.|Features integrated Apache 2.4, MySQL 8.4 LTS and PHP 8.4.|Built for performance, security, and the future of local development.</Description>
     <Copyright>Copyright © 2026 Monrak Net (Kirati Kittikhun)</Copyright>
     <ApplicationIcon>Resources\app_icon.ico</ApplicationIcon>
   </PropertyGroup>

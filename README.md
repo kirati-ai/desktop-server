@@ -16,7 +16,7 @@
 Developed by **Monrak Net Technology**, DesktopServer focuses on speed, stability, and professional-grade tools for both legacy maintenance and modern web application development. Every edition ships the same .NET 9 management console — pick the engine that matches your work.
 
 ### 🪶 Lite — *Essential*
-Perfect for lightweight development and low memory usage. Apache 2.4, PHP 7.4 and MySQL 8.4 LTS on a common path, with nothing extra to configure.
+Perfect for lightweight development and low memory usage. Apache 2.4, PHP 8.4 and MySQL 8.4 LTS on a common path, with nothing extra to configure.
 
 ### 🧰 Pro/Advance — *Professional*
 The ultimate power-user stack with multi-PHP and isolated environments. Switch between PHP 5.6, 7.4, 8.2, 8.3, 8.4, 8.5 and 8.6 in real time, each on its own isolated process path, with the Visual C++ runtimes they need installed for you.
@@ -62,7 +62,7 @@ Not every component ships in every edition — see the [comparison](#-version-co
 *   **Tools**: phpMyAdmin *(all editions)* · pgAdmin 4 Desktop Manager *(Go!)*
 
 ### Runtimes
-*   **PHP**: 7.4 *(Lite)* · 5.6 / 7.4 / 8.2 / 8.3 / 8.4 / 8.5 / 8.6 *(Pro)* · 8.5 *(Go!)*
+*   **PHP**: 8.4 *(Lite)* · 5.6 / 7.4 / 8.2 / 8.3 / 8.4 / 8.5 / 8.6 *(Pro)* · 8.5 *(Go!)*
 *   **Runtime Libraries**: Microsoft Visual C++ 2015-2026 (all editions) and 2012 (for PHP 5.6 in Pro), installed silently
 
 ---
@@ -72,7 +72,7 @@ Not every component ships in every edition — see the [comparison](#-version-co
 | Feature | Lite | Pro/Advance | Go! Edition |
 | :--- | :---: | :---: | :---: |
 | **Web Server** | Apache 2.4.71 | Apache 2.4.71 | **RoadRunner 3** |
-| **PHP Support** | Single (7.4) | Multi (5.6 / 7.4 / 8.2 / 8.3 / 8.4 / 8.5 / 8.6) | **Modern (8.5)** |
+| **PHP Support** | Single (8.4) | Multi (5.6 / 7.4 / 8.2 / 8.3 / 8.4 / 8.5 / 8.6) | **Modern (8.5)** |
 | **DB (SQL)** | MySQL 8.4 LTS | MySQL 8.4 LTS | **MariaDB 12.3 LTS** |
 | **DB (Postgre)** | ❌ | ❌ | **PostgreSQL 17** |
 | **AI Hub** | ❌ | ❌ | **Integrated** |
@@ -96,7 +96,7 @@ Not every component ships in every edition — see the [comparison](#-version-co
 > **Source Builds**: If you are building from source, please refer to the **[BUILD_GUIDE.md](BUILD_GUIDE.md)** for binary dependency instructions (Apache, PHP, etc.), as these are not bundled in the core repository due to size constraints.
 
 > [!NOTE]
-> **What's new**: every release and the PHP builds it bundles are listed in **[CHANGELOG.md](CHANGELOG.md)**. Latest: **2.1.0** (every component brought up to date; PHP 8.3, 8.5 and 8.6 added).
+> **What's new**: every release and the PHP builds it bundles are listed in **[CHANGELOG.md](CHANGELOG.md)**. Latest: **2.2.0** (Lite moves from PHP 7.4 to PHP 8.4).
 
 ---
 

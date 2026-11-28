@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>DesktopServerManagerGo</AssemblyName>
     <RootNamespace>DesktopServerManagerGo</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <Authors>Monrak Net (Kirati Kittikhun)</Authors>
     <Company>Monrak Net</Company>
     <Product>Desktop Server Go</Product>
