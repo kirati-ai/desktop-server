@@ -119,7 +119,7 @@ partial class MainForm
         labelMySQL.Name = "labelMySQL";
         labelMySQL.Size = new Size(267, 53);
         labelMySQL.TabIndex = 5;
-        labelMySQL.Text = "MySQL 8.0.27:";
+        labelMySQL.Text = "MySQL 8.4 LTS:";
         labelMySQL.TextAlign = ContentAlignment.MiddleLeft;
         // 
         // lblMySQLStatus

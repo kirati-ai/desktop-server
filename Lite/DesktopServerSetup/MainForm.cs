@@ -149,6 +149,12 @@ namespace DesktopServerSetup
                 File.WriteAllText(logFilePath, $"--- Installation Started at {DateTime.Now} ---" + Environment.NewLine);
                 Log($"Installation started at {rootPath}");
 
+                // Installing over an existing copy: its Apache and MySQL hold files open, and the
+                // folders they live in are about to be replaced. Only this installation's own
+                // processes are stopped; another stack or another copy elsewhere is left alone.
+                KillRunningProcesses(rootPath);
+                await Task.Delay(1500);
+
                 UpdateStatus("Preparing directories...", 5);
                 if (!Directory.Exists(wwwPath)) Directory.CreateDirectory(wwwPath);
 
@@ -171,7 +177,7 @@ namespace DesktopServerSetup
                 // Setup Components from Embedded Resources
                 await SetupComponentFromResource(rootPath, "Apache 2.4", "apache24_tmp.zip", "apache24", 10, 30);
                 await SetupComponentFromResource(rootPath, "PHP 7.4", "php74.zip", "php74", 30, 50);
-                await SetupComponentFromResource(rootPath, "MySQL 8.0.27", "mysql80_tmp.zip", "mysql80", 50, 80);
+                await SetupComponentFromResource(rootPath, "MySQL 8.4 LTS", "mysql80_tmp.zip", "mysql80", 50, 80);
                 await SetupComponentFromResource(rootPath, "phpMyAdmin", "pma_tmp.zip", "phpmyadmin", 80, 90);
 
                 UpdateStatus("Finalizing folders...", 95);
@@ -218,7 +224,16 @@ namespace DesktopServerSetup
 
                 // Apply initial security with empty password by default (User preference: Password = NO)
                 await ApplyDatabaseSecurity(rootPath, "");
-                
+
+                // Apache 2.4 (VS18) and PHP 7.4 need the Microsoft Visual C++ 2015-2026 runtime
+                // (14.50 or newer). Silent; Windows skips it when the same or a newer one is there.
+                UpdateStatus("Installing Visual C++ runtime...", 99);
+                if (!InstallVcRuntime("vc_redist.x64.exe", "Visual C++ 2015-2026"))
+                {
+                    MessageBox.Show("The Microsoft Visual C++ 2015-2026 runtime could not be installed.\n\nApache and PHP will not start without it. Install it from Microsoft (search \"Visual C++ Redistributable\") and start the services again.",
+                        "Visual C++ runtime", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+
                 string successMsg = $"Installation Complete!\n\nLocation: {rootPath}\nYour Projects: {wwwPath}\nphpMyAdmin: {wwwPath}\\phpmyadmin\n\nYou can now run DesktopServerManager.exe to manage services.";
                 
                 // Auto-start logic
@@ -402,11 +417,15 @@ namespace DesktopServerSetup
                 DeleteDirectoryIgnoreError(apacheTmp);
             }
 
-            // MySQL
+            // MySQL. The program files are replaced, the databases are not: an existing data
+            // folder is set aside before the old folder goes and put back into the new one.
+            // MySQL 8.4 upgrades an 8.0 data folder by itself on its first start.
             string mysqlTmp = Path.Combine(root, "mysql80_tmp");
             string mysqlDest = Path.Combine(root, "mysql80");
+            string? keptData = null;
             if (Directory.Exists(mysqlTmp))
             {
+                keptData = SetAside(Path.Combine(mysqlDest, "data"), Path.Combine(root, "mysql80_data_kept"));
                 var dirs = Directory.GetDirectories(mysqlTmp);
                 if (dirs.Length > 0) {
                     Log("Moving MySQL (subfolder)...");
@@ -416,7 +435,11 @@ namespace DesktopServerSetup
                     MoveFolderIfPossible(mysqlTmp, mysqlDest);
                 }
                 DeleteDirectoryIgnoreError(mysqlTmp);
+                PutBack(keptData, Path.Combine(mysqlDest, "data"));
             }
+
+            string oldPmaConfig = Path.Combine(www, "phpmyadmin", "config.inc.php");
+            if (File.Exists(oldPmaConfig)) keptPmaConfig = File.ReadAllText(oldPmaConfig);
 
             // PHP
             string phpTmp = Path.Combine(root, "php74_tmp");
@@ -443,6 +466,65 @@ namespace DesktopServerSetup
                 }
                 DeleteDirectoryIgnoreError(pmaTmp);
             }
+        }
+
+        // phpMyAdmin settings found before the folders were replaced, so a user who gave root a
+        // password (and wrote it there) is not locked out of the databases that were kept.
+        private string? keptPmaConfig;
+
+        // Runs one bundled Microsoft redistributable silently. Exit codes that mean "fine": 0, 1638
+        // (this or a newer version is already installed), 3010 and 1641 (done, restart pending).
+        private bool InstallVcRuntime(string resourceName, string label)
+        {
+            try
+            {
+                string exe = Path.Combine(Path.GetTempPath(), resourceName);
+                ExtractResourceToFile(resourceName, exe);
+                Log($"Installing {label} ({resourceName} /install /quiet /norestart)...");
+                using var proc = Process.Start(new ProcessStartInfo(exe, "/install /quiet /norestart") { UseShellExecute = true });
+                if (proc == null) return false;
+                proc.WaitForExit();
+                int code = proc.ExitCode;
+                try { File.Delete(exe); } catch { }
+                bool ok = code is 0 or 1638 or 3010 or 1641;
+                Log($"{label}: exit code {code}{(ok ? "" : " (failed)")}");
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                // Includes the user declining the Windows permission prompt.
+                Log($"{label} not installed: {ex.Message}");
+                return false;
+            }
+        }
+
+        // Moves an existing folder out of harm's way; returns where it went, or null if there was none.
+        private string? SetAside(string folder, string keepAt)
+        {
+            if (!Directory.Exists(folder)) return null;
+            if (Directory.Exists(keepAt))
+            {
+                // Left by an install that stopped halfway: that copy is the user's data, never overwrite it.
+                Log($"Kept data from an earlier attempt is still at {keepAt}; leaving {folder} where it is.");
+                throw new IOException($"Your databases from an earlier install attempt are in {keepAt}. Move them back to {folder} (or out of the way) and run Setup again.");
+            }
+            Log($"Keeping existing databases: {folder} -> {keepAt}");
+            Directory.Move(folder, keepAt);
+            return keepAt;
+        }
+
+        private void PutBack(string? kept, string folder)
+        {
+            if (kept == null) return;
+            if (Directory.Exists(folder))
+            {
+                // A bundle never ships a data folder, but never mix two: keep the user's, park the other.
+                string stray = folder + "_bundled_" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                Directory.Move(folder, stray);
+                Log($"Bundled data folder moved aside to {stray}");
+            }
+            Directory.Move(kept, folder);
+            Log($"Existing databases restored to {folder}");
         }
 
         private void MoveFolderIfPossible(string source, string dest)
@@ -607,8 +689,16 @@ namespace DesktopServerSetup
                     "$cfg['UploadDir'] = '';\n" +
                     "$cfg['SaveDir'] = '';\n" +
                     "?>";
-                File.WriteAllText(pmaConfig, pmaConfigContent);
-                Log("phpMyAdmin config.inc.php created with AllowNoPassword=true.");
+                if (keptPmaConfig != null)
+                {
+                    File.WriteAllText(pmaConfig, keptPmaConfig);
+                    Log("phpMyAdmin: kept the existing config.inc.php.");
+                }
+                else
+                {
+                    File.WriteAllText(pmaConfig, pmaConfigContent);
+                    Log("phpMyAdmin config.inc.php created with AllowNoPassword=true.");
+                }
             }
         }
 
@@ -619,7 +709,7 @@ namespace DesktopServerSetup
                 using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopServerLite"))
                 {
                     key.SetValue("DisplayName", "Monrak Desktop Server Lite");
-                    key.SetValue("DisplayVersion", "2.0.1");
+                    key.SetValue("DisplayVersion", "2.1.0");
                     key.SetValue("Publisher", "Monrak Net");
                     key.SetValue("UninstallString", $"\"{uninstallerPath}\" /uninstall");
                     key.SetValue("DisplayIcon", uninstallerPath);
@@ -646,30 +736,10 @@ namespace DesktopServerSetup
                 Log("Applying initial database security...");
                 UpdateStatus("Configuring Security...", 99);
 
-                // MariaDB/MySQL Password (Lite uses mysql80)
-                string mysqlBin = Path.Combine(root, "mysql80", "bin", "mysqld.exe");
-                if (File.Exists(mysqlBin))
-                {
-                    Log("Applying MySQL security...");
-                    var psi = new ProcessStartInfo(mysqlBin, $"--defaults-file=\"my.ini\" --skip-networking --bootstrap")
-                    {
-                        CreateNoWindow = true,
-                        UseShellExecute = false,
-                        WorkingDirectory = Path.GetDirectoryName(mysqlBin),
-                        RedirectStandardInput = true
-                    };
-
-                    using (var proc = Process.Start(psi))
-                    {
-                        if (proc != null)
-                        {
-                            proc.StandardInput.WriteLine($"ALTER USER 'root'@'localhost' IDENTIFIED BY '{password}';");
-                            proc.StandardInput.WriteLine("FLUSH PRIVILEGES;");
-                            proc.StandardInput.Close();
-                            proc.WaitForExit(10000);
-                        }
-                    }
-                }
+                // MySQL itself needs nothing here: the Manager creates the data folder on its first
+                // start with --initialize-insecure, which leaves root without a password, and a data
+                // folder kept from an earlier install keeps whatever root password it already had.
+                // (An earlier "mysqld --bootstrap" step lived here; MySQL 8 has no such option.)
 
                 // Update phpMyAdmin config
                 string pmaConfig = Path.Combine(root, "www", "phpmyadmin", "config.inc.php");
@@ -690,28 +760,31 @@ namespace DesktopServerSetup
             }
         }
 
-        private void KillRunningProcesses()
+        // Stops the stack's processes that run from this installation's folder. A process of the
+        // same name from somewhere else (another stack, another copy, the user's own MySQL) is not
+        // ours and is left running; so is one whose path cannot be read.
+        private void KillRunningProcesses(string root)
         {
-            string[] procs = { 
+            string[] procs = {
                 "DesktopServerManagerGo", "DesktopServerManager", "DesktopServerManagerPro",
-                "rr", "mariadbd", "mysqld", "postgres", "pg_ctl", "php-cgi", "pgAdmin4", 
-                "mysql", "mariadb", "psql", "Standard.exe", "httpd"
+                "rr", "mariadbd", "mysqld", "postgres", "pg_ctl", "php-cgi", "pgAdmin4",
+                "mysql", "mariadb", "psql", "httpd"
             };
+            string prefix = Path.GetFullPath(root).TrimEnd('\\') + "\\";
             foreach (var pName in procs)
             {
-                try
+                foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    var runningProcs = Process.GetProcessesByName(pName);
-                    if (runningProcs.Length > 0)
+                    try
                     {
-                        Log($"Terminating {runningProcs.Length} instance(s) of: {pName}...");
-                        foreach (var p in runningProcs)
-                        {
-                            try { p.Kill(); p.WaitForExit(3000); } catch { }
-                        }
+                        string? path = p.MainModule?.FileName;
+                        if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                        Log($"Stopping {pName} ({path})...");
+                        p.Kill();
+                        p.WaitForExit(5000);
                     }
+                    catch { }
                 }
-                catch { }
             }
         }
 
@@ -722,13 +795,13 @@ namespace DesktopServerSetup
                 string self = Application.ExecutablePath;
                 string root = Path.GetDirectoryName(self) ?? "";
                 
-                if (MessageBox.Show("Are you sure you want to uninstall Monrak Desktop Server Lite?\n\nThis will stop all running services and remove the application.", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                if (MessageBox.Show($"Are you sure you want to uninstall Monrak Desktop Server Lite?\n\nThis stops its services and deletes the whole folder {root}, including your projects in www and your MySQL databases.\n\nCopy anything you want to keep out of that folder first.", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 {
                     return;
                 }
 
                 // 1. Kill Processes
-                KillRunningProcesses();
+                KillRunningProcesses(root);
                 System.Threading.Thread.Sleep(2000);
 
                 // 2. Remove Registry

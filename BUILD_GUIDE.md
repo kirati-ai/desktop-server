@@ -8,14 +8,14 @@ You can download the official binaries from these trusted sources:
 
 | Component | Source Link | Notes |
 | :--- | :--- | :--- |
-| **Apache 2.4** | [Apache Lounge](https://www.apachelounge.com/download/) | Use Win64 VS17 version. |
-| **PHP** | [PHP for Windows](https://windows.php.net/download/) | Use **Thread Safe (TS)** x64 builds. |
-| **MySQL** | [MySQL Community Server](https://dev.mysql.com/downloads/mysql/) | Use the Windows (x86, 64-bit), ZIP Archive. |
-| **MariaDB** | [MariaDB Downloads](https://mariadb.org/download/) | Use **ZIP Archive** (MariaDB 11.x recommended). |
+| **Apache 2.4** | [Apache Lounge](https://www.apachelounge.com/download/) | Use the Win64 **VS18** build (2.4.71 in 2.1.0); it needs the VC++ 2015-2026 runtime (14.50+). |
+| **PHP** | [PHP for Windows](https://windows.php.net/download/) | Use **Thread Safe (TS)** x64 builds (VS16 for 8.2/8.3, VS17 for 8.4/8.5, VS18 for 8.6). |
+| **MySQL** | [MySQL Community Server](https://dev.mysql.com/downloads/mysql/) | **8.4 LTS**, Windows (x86, 64-bit) ZIP Archive (8.0 reached end of life in April 2026). |
+| **MariaDB** | [MariaDB Downloads](https://mariadb.org/download/) | Use the **ZIP Archive** of the current LTS (12.3.x). |
 | **phpMyAdmin** | [phpMyAdmin Downloads](https://www.phpmyadmin.net/downloads/) | Use "-all-languages" zip. |
-| **VC++ Redist** | [Microsoft Official](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) | `vcredist_x64.exe` (VS 2015-2022) is required. |
+| **VC++ Redist** | [Microsoft Official](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) | `vc_redist.x64.exe` (2015-2026, 14.50+) in every edition, from https://aka.ms/vc14/vc_redist.x64.exe; Pro also keeps `vcredist_x64.exe` (2012) for PHP 5.6. |
 | **RoadRunner** | [Official GitHub](https://github.com/roadrunner-server/roadrunner/releases) | Use Windows-AMD64 version. |
-| **PostgreSQL** | [EDB Binaries](https://www.enterprisedb.com/download-postgresql-binaries) | Use Windows x86-64 ZIP Archive (v17.2 recommended). |
+| **PostgreSQL** | [EDB Binaries](https://www.enterprisedb.com/download-postgresql-binaries) | Windows x86-64 ZIP Archive, latest 17.x (17.12 in 2.1.0); a new major needs pg_upgrade for existing data. |
 | **CA Bundle** | [curl.se/ca/cacert.pem](https://curl.se/ca/cacert.pem) | Mozilla's root certificates. Required - see below. |
 
 ---
@@ -32,11 +32,11 @@ However, following these rules ensures the fastest installation:
 - **Why**: The installer extracts this and looks specifically for the `Apache24` subfolder to move it to the final destination.
 
 ### 2. MySQL (`mysql80_tmp.zip`) / MariaDB
-- **Structure**: All database files (bin, data, share, etc.) should be inside a single subfolder (e.g., `mysql-8.0.27-winx64`).
+- **Structure**: All database files (bin, data, share, etc.) should be inside a single subfolder (e.g., `mysql-8.4.13.1-winx64`).
 - **Why**: The installer extracts the zip and picks the *first* folder it finds to treat as the database root.
 - **MariaDB Note**: To use MariaDB, simply zip the MariaDB folder structure in the same way and name the file `mysql80_tmp.zip`. The manager will treat it as MySQL.
 
-### 3. PHP (`php74.zip`, `php56.zip`, `php84_tmp.zip`, etc.)
+### 3. PHP (`php56.zip` … `php86.zip` in Pro, `php74.zip` in Lite, `php85_tmp.zip` in Go)
 - **Structure**: PHP files (`php.exe`, `php7apache2_4.dll`, etc.) should be at the **root of the zip**.
 - **Inside**: No subfolders. Just the files.
 
@@ -111,7 +111,7 @@ To keep things organized, each edition has its own `Resources` folder:
 - **Go**: `Go/DesktopServerSetupGo/Resources/`
 
 > [!IMPORTANT]
-> For the **Go Edition**, you do **NOT** need `apache24_tmp.zip`. You need **`roadrunner_tmp.zip`**, **`php84_tmp.zip`**, **`mysql80_tmp.zip`** (for MariaDB), **`postgres_tmp.zip`**, and **`pma_tmp.zip`** (for phpMyAdmin).
+> For the **Go Edition**, you do **NOT** need `apache24_tmp.zip`. You need **`roadrunner_tmp.zip`** (RoadRunner 3.x), **`php85_tmp.zip`**, **`mariadb_tmp.zip`**, **`postgres_tmp.zip`**, **`pma_tmp.zip`** (phpMyAdmin), **`composer.phar`** and **`vc_redist.x64.exe`**.
 
 ---
 

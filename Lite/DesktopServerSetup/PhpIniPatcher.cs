@@ -15,7 +15,7 @@ namespace DesktopServerSetup
         private const string OwnBlock = "; --- DesktopServer: added settings ---";
 
         // Only the ones whose DLL is really in ext/ get enabled, so one list covers PHP 5.6
-        // through 8.4: 7.4 calls GD "gd2" where 8.x calls it "gd", 7.4 has no php_zip.dll,
+        // through 8.6: 7.4 calls GD "gd2" where 8.x calls it "gd", 7.4 has no php_zip.dll,
         // and only 5.x still carries the old "mysql" API that legacy projects are written for.
         // mbstring stays ahead of exif - before PHP 7.4 exif will not load without it.
         private static readonly string[] WantedExtensions = {
@@ -43,9 +43,14 @@ namespace DesktopServerSetup
                     ini = Enable(ini, "extension", ext);
             }
 
-            // opcache is a Zend extension; loading it with extension= silently fails.
-            bool hasOpcache = File.Exists(Path.Combine(extDir, "php_opcache.dll"));
-            if (hasOpcache) ini = Enable(ini, "zend_extension", "opcache");
+            // opcache is a Zend extension; loading it with extension= silently fails. From PHP 8.5
+            // it is compiled in: there is no php_opcache.dll to load (a zend_extension line for it
+            // would only fail), but its settings still apply. Every 8.x before 8.5 ships the DLL,
+            // so a PHP 8 folder without one is a build with opcache built in.
+            bool opcacheDll = File.Exists(Path.Combine(extDir, "php_opcache.dll"));
+            bool opcacheBuiltIn = !opcacheDll && File.Exists(Path.Combine(phpDir, "php8ts.dll"));
+            bool hasOpcache = opcacheDll || opcacheBuiltIn;
+            if (opcacheDll) ini = Enable(ini, "zend_extension", "opcache");
 
             // --- Developer mode ---
             (string Key, string Value)[] developerMode = {

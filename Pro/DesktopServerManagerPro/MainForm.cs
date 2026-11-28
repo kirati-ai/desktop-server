@@ -116,8 +116,7 @@ public partial class MainForm : Form
     {
         cboPhpVersion.Items.Clear();
         // Detect available PHP versions
-        var potentialVersions = new[] { "php74", "php56", "php82", "php84" };
-        foreach (var ver in potentialVersions)
+        foreach (var ver in AllPhpVersions)
         {
             if (Directory.Exists(Path.Combine(rootPath, ver)))
             {
@@ -147,14 +146,21 @@ public partial class MainForm : Form
             string confPath = Path.Combine(rootPath, @"apache24\conf\httpd.conf");
             if (!File.Exists(confPath)) return null;
             string content = File.ReadAllText(confPath);
-            if (content.Contains("/php84/")) return "php84";
-            if (content.Contains("/php56/")) return "php56";
-            if (content.Contains("/php82/")) return "php82";
-            if (content.Contains("/php74/")) return "php74";
+            // The live PHPIniDir line names the folder in use ("/phpNN"). A bare Contains("/phpNN/")
+            // would also match a commented-out line or a path that merely mentions another version.
+            var m = System.Text.RegularExpressions.Regex.Match(content,
+                @"^\s*PHPIniDir\s+""[^""]*/(php\d+)/?""", System.Text.RegularExpressions.RegexOptions.Multiline);
+            if (m.Success && AllPhpVersions.Contains(m.Groups[1].Value)) return m.Groups[1].Value;
+            foreach (var ver in AllPhpVersions)
+                if (content.Contains($"/{ver}/")) return ver;
         }
         catch { }
         return null;
     }
+
+    // Every PHP folder Pro can have, in the order the menu lists them (newest first, then the
+    // legacy ones). Setup's list of zips (DesktopServerSetupPro MainForm, PhpVersions) matches it.
+    private static readonly string[] AllPhpVersions = { "php86", "php85", "php84", "php83", "php82", "php74", "php56" };
 
     private async Task SwitchPhpVersion(string? newVersion)
     {

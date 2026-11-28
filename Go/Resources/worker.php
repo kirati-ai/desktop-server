@@ -30,7 +30,7 @@ try {
 ob_end_clean();
 
 $wwwRoot = __DIR__ . '/www';
-$phpCgi  = __DIR__ . '/php84/php-cgi.exe';
+$phpCgi  = __DIR__ . '/php85/php-cgi.exe';
 
 while ($request = $psr7->waitRequest()) {
     try {
@@ -112,7 +112,7 @@ while ($request = $psr7->waitRequest()) {
             // Run php-cgi.exe
             // Note: We dont pass the filename as arg to php-cgi, it reads SCRIPT_FILENAME from env
             $process = proc_open(
-                "\"$phpCgi\" -c \"" . __DIR__ . "/php84/php.ini\"",
+                "\"$phpCgi\" -c \"" . __DIR__ . "/php85/php.ini\"",
                 [
                     0 => ['pipe', 'r'],  // stdin
                     1 => ['pipe', 'w'],  // stdout

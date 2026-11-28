@@ -8,6 +8,23 @@ namespace DesktopServerSetupPro
     {
         private string? logFilePath;
 
+        // Every PHP Pro bundles: the label, the zip in Resources (php.exe at its root) and the folder.
+        // The Manager lists the same folders (DesktopServerManagerPro MainForm, AllPhpVersions).
+        private static readonly (string Name, string Zip, string Folder)[] PhpVersions =
+        {
+            ("PHP 7.4", "php74.zip", "php74"),
+            ("PHP 5.6", "php56.zip", "php56"),
+            ("PHP 8.2", "php82.zip", "php82"),
+            ("PHP 8.3", "php83.zip", "php83"),
+            ("PHP 8.4", "php84.zip", "php84"),
+            ("PHP 8.5", "php85.zip", "php85"),
+            ("PHP 8.6", "php86.zip", "php86"),
+        };
+
+        // phpMyAdmin settings found before the folders were replaced, so a user who gave root a
+        // password (and wrote it there) is not locked out of the databases that were kept.
+        private readonly Dictionary<string, string> keptPmaConfigs = new();
+
         public MainForm(string[] args)
         {
             InitializeComponent();
@@ -144,6 +161,12 @@ namespace DesktopServerSetupPro
                 File.WriteAllText(logFilePath, $"--- Installation Started at {DateTime.Now} ---" + Environment.NewLine);
                 Log($"Installation started at {rootPath}");
 
+                // Installing over an existing copy: its Apache and MySQL hold files open, and the
+                // folders they live in are about to be replaced. Only this installation's own
+                // processes are stopped; another stack or another copy elsewhere is left alone.
+                KillRunningProcesses(rootPath);
+                await Task.Delay(1500);
+
                 UpdateStatus("Preparing directories...", 5);
                 if (!Directory.Exists(wwwPath)) Directory.CreateDirectory(wwwPath);
 
@@ -172,12 +195,14 @@ namespace DesktopServerSetupPro
 
 
                 // Setup Components from Embedded Resources
-                await SetupComponentFromResource(rootPath, "Apache 2.4", "apache24_tmp.zip", "apache24", 10, 30);
-                await SetupComponentFromResource(rootPath, "PHP 7.4", "php74.zip", "php74", 30, 40);
-                await SetupComponentFromResource(rootPath, "PHP 5.6", "php56.zip", "php56", 40, 50);
-                await SetupComponentFromResource(rootPath, "PHP 8.2", "php82.zip", "php82", 50, 55);
-                await SetupComponentFromResource(rootPath, "PHP 8.4", "php84.zip", "php84", 55, 60);
-                await SetupComponentFromResource(rootPath, "MySQL 8.0.27", "mysql80_tmp.zip", "mysql80", 60, 75);
+                await SetupComponentFromResource(rootPath, "Apache 2.4", "apache24_tmp.zip", "apache24", 10, 25);
+                int phpStep = 35 / PhpVersions.Length;
+                for (int i = 0; i < PhpVersions.Length; i++)
+                {
+                    var php = PhpVersions[i];
+                    await SetupComponentFromResource(rootPath, php.Name, php.Zip, php.Folder, 25 + i * phpStep, 25 + (i + 1) * phpStep);
+                }
+                await SetupComponentFromResource(rootPath, "MySQL 8.4 LTS", "mysql80_tmp.zip", "mysql80", 60, 75);
                 await SetupComponentFromResource(rootPath, "phpMyAdmin (Main)", "pma_tmp.zip", "phpmyadmin", 70, 80);
                 await SetupComponentFromResource(rootPath, "phpMyAdmin (5.6)", "pma56_tmp.zip", "phpmyadmin56", 80, 90);
 
@@ -233,33 +258,19 @@ namespace DesktopServerSetupPro
                 // Apply initial security with empty password by default (User preference: Password = NO)
                 await ApplyDatabaseSecurity(rootPath, "");
 
-                // --- VC++ Redist Optional Install ---
-                var vcResult = MessageBox.Show("Do you want to install Microsoft Visual C++ Redistributable (x64)?\n\n[IMPORTANT] This is MANDATORY for PHP 5.6 to work. Without this, PHP 5.6 will not start.",
-                    "Required for PHP 5.6", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-
-                if (vcResult == DialogResult.Yes)
+                // --- Microsoft Visual C++ runtimes ---
+                // Apache 2.4 (VS18) and PHP 7.4-8.6 need the 2015-2026 runtime (14.50 or newer);
+                // PHP 5.6 needs the separate 2012 one. Both install silently and are skipped by
+                // Windows when the same or a newer one is already there.
+                UpdateStatus("Installing Visual C++ runtimes...", 99);
+                var vcProblems = new List<string>();
+                if (!InstallVcRuntime("vc_redist.x64.exe", "Visual C++ 2015-2026")) vcProblems.Add("Visual C++ 2015-2026 (Apache, PHP 7.4-8.6)");
+                if (!InstallVcRuntime("vcredist_x64.exe", "Visual C++ 2012")) vcProblems.Add("Visual C++ 2012 (PHP 5.6)");
+                if (vcProblems.Count > 0)
                 {
-                    Log("User chose to install VC++ Redistributable (Mandatory for PHP 5.6)...");
-                    try
-                    {
-                        string vcredistPath = Path.Combine(Path.GetTempPath(), "vcredist_x64.exe");
-                        ExtractResourceToFile("vcredist_x64.exe", vcredistPath);
-                        Log("Running vcredist_x64.exe...");
-                        var vcProcess = Process.Start(new ProcessStartInfo(vcredistPath) { UseShellExecute = true });
-                        vcProcess?.WaitForExit();
-                        Log("VC++ Redistributable installation finished.");
-                    }
-                    catch (Exception ex)
-                    {
-                        Log($"Failed to install VC++ Redist: {ex.Message}");
-                        MessageBox.Show("Failed to launch VC++ Redist installer. Please install it manually so PHP 5.6 can work.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                }
-                else
-                {
-                    Log("User skipped VC++ Redistributable installation.");
-                    MessageBox.Show("Warning: PHP 5.6 will NOT work because you skipped the VC++ Redistributable installation.",
-                        "Compatibility Warning", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("These Microsoft runtimes could not be installed:\n\n- " + string.Join("\n- ", vcProblems) +
+                        "\n\nApache or PHP will not start without them. Install them from Microsoft (search \"Visual C++ Redistributable\") and start the services again.",
+                        "Visual C++ runtime", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 // -------------------------------------
 
@@ -449,11 +460,14 @@ namespace DesktopServerSetupPro
                 DeleteDirectoryIgnoreError(apacheTmp);
             }
 
-            // MySQL
+            // MySQL. The program files are replaced, the databases are not: an existing data
+            // folder is set aside before the old folder goes and put back into the new one.
+            // MySQL 8.4 upgrades an 8.0 data folder by itself on its first start.
             string mysqlTmp = Path.Combine(root, "mysql80_tmp");
             string mysqlDest = Path.Combine(root, "mysql80");
             if (Directory.Exists(mysqlTmp))
             {
+                string? keptData = SetAside(Path.Combine(mysqlDest, "data"), Path.Combine(root, "mysql80_data_kept"));
                 var dirs = Directory.GetDirectories(mysqlTmp);
                 if (dirs.Length > 0)
                 {
@@ -466,46 +480,25 @@ namespace DesktopServerSetupPro
                     MoveFolderIfPossible(mysqlTmp, mysqlDest);
                 }
                 DeleteDirectoryIgnoreError(mysqlTmp);
+                PutBack(keptData, Path.Combine(mysqlDest, "data"));
             }
 
-            // PHP 7.4
-            string php74Tmp = Path.Combine(root, "php74_tmp");
-            string php74Dest = Path.Combine(root, "php74");
-            if (Directory.Exists(php74Tmp))
+            // Every bundled PHP: the zip holds php.exe at its root, so the _tmp folder is the PHP folder
+            foreach (var php in PhpVersions)
             {
-                Log("Moving PHP 7.4...");
-                MoveFolderIfExists(php74Tmp, php74Dest, false);
-                DeleteDirectoryIgnoreError(php74Tmp);
+                string phpTmp = Path.Combine(root, php.Folder + "_tmp");
+                if (Directory.Exists(phpTmp))
+                {
+                    Log($"Moving {php.Name}...");
+                    MoveFolderIfExists(phpTmp, Path.Combine(root, php.Folder), false);
+                    DeleteDirectoryIgnoreError(phpTmp);
+                }
             }
 
-            // PHP 5.6
-            string php56Tmp = Path.Combine(root, "php56_tmp");
-            string php56Dest = Path.Combine(root, "php56");
-            if (Directory.Exists(php56Tmp))
+            foreach (var pma in new[] { "phpmyadmin", "phpmyadmin56" })
             {
-                Log("Moving PHP 5.6...");
-                MoveFolderIfExists(php56Tmp, php56Dest, false);
-                DeleteDirectoryIgnoreError(php56Tmp);
-            }
-
-            // PHP 8.2
-            string php82Tmp = Path.Combine(root, "php82_tmp");
-            string php82Dest = Path.Combine(root, "php82");
-            if (Directory.Exists(php82Tmp))
-            {
-                Log("Moving PHP 8.2...");
-                MoveFolderIfExists(php82Tmp, php82Dest, false);
-                DeleteDirectoryIgnoreError(php82Tmp);
-            }
-
-            // PHP 8.4
-            string php84Tmp = Path.Combine(root, "php84_tmp");
-            string php84Dest = Path.Combine(root, "php84");
-            if (Directory.Exists(php84Tmp))
-            {
-                Log("Moving PHP 8.4...");
-                MoveFolderIfExists(php84Tmp, php84Dest, false);
-                DeleteDirectoryIgnoreError(php84Tmp);
+                string oldConfig = Path.Combine(www, pma, "config.inc.php");
+                if (File.Exists(oldConfig)) keptPmaConfigs[pma] = File.ReadAllText(oldConfig);
             }
 
             // phpMyAdmin
@@ -567,6 +560,61 @@ namespace DesktopServerSetupPro
                 }
             }
             catch (Exception ex) { Log($"DLL Copy Warning: {ex.Message}"); }
+        }
+
+        // Runs one bundled Microsoft redistributable silently. Exit codes that mean "fine": 0, 1638
+        // (this or a newer version is already installed), 3010 and 1641 (done, restart pending).
+        private bool InstallVcRuntime(string resourceName, string label)
+        {
+            try
+            {
+                string exe = Path.Combine(Path.GetTempPath(), resourceName);
+                ExtractResourceToFile(resourceName, exe);
+                Log($"Installing {label} ({resourceName} /install /quiet /norestart)...");
+                using var proc = Process.Start(new ProcessStartInfo(exe, "/install /quiet /norestart") { UseShellExecute = true });
+                if (proc == null) return false;
+                proc.WaitForExit();
+                int code = proc.ExitCode;
+                try { File.Delete(exe); } catch { }
+                bool ok = code is 0 or 1638 or 3010 or 1641;
+                Log($"{label}: exit code {code}{(ok ? "" : " (failed)")}");
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                // Includes the user declining the Windows permission prompt.
+                Log($"{label} not installed: {ex.Message}");
+                return false;
+            }
+        }
+
+        // Moves an existing folder out of harm's way; returns where it went, or null if there was none.
+        private string? SetAside(string folder, string keepAt)
+        {
+            if (!Directory.Exists(folder)) return null;
+            if (Directory.Exists(keepAt))
+            {
+                // Left by an install that stopped halfway: that copy is the user's data, never overwrite it.
+                Log($"Kept data from an earlier attempt is still at {keepAt}; leaving {folder} where it is.");
+                throw new IOException($"Your databases from an earlier install attempt are in {keepAt}. Move them back to {folder} (or out of the way) and run Setup again.");
+            }
+            Log($"Keeping existing databases: {folder} -> {keepAt}");
+            Directory.Move(folder, keepAt);
+            return keepAt;
+        }
+
+        private void PutBack(string? kept, string folder)
+        {
+            if (kept == null) return;
+            if (Directory.Exists(folder))
+            {
+                // A bundle never ships a data folder, but never mix two: keep the user's, park the other.
+                string stray = folder + "_bundled_" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                Directory.Move(folder, stray);
+                Log($"Bundled data folder moved aside to {stray}");
+            }
+            Directory.Move(kept, folder);
+            Log($"Existing databases restored to {folder}");
         }
 
         private void MoveFolderIfPossible(string source, string dest)
@@ -723,8 +771,11 @@ namespace DesktopServerSetupPro
                 $"basedir=\"{Path.Combine(root, "mysql80").Replace("\\", "/")}\"\n" +
                 $"datadir=\"{Path.Combine(root, @"mysql80\data").Replace("\\", "/")}\"\n" +
                 $"port=3306\n" +
-                $"# Compatibility for PHP 5.6\n" +
-                $"default_authentication_plugin=mysql_native_password\n" +
+                $"# PHP 5.6's mysqli and phpMyAdmin 4.9 only speak mysql_native_password. MySQL 8.4\n" +
+                $"# no longer knows default_authentication_plugin (the server refuses to start with it)\n" +
+                $"# and ships the plugin switched off: turn it on and make it the default for new users.\n" +
+                $"mysql_native_password=ON\n" +
+                $"authentication_policy=mysql_native_password\n" +
                 $"character-set-server=utf8\n" +
                 $"collation-server=utf8_general_ci\n" +
                 $"skip-character-set-client-handshake\n");
@@ -749,8 +800,16 @@ namespace DesktopServerSetupPro
                     "$cfg['UploadDir'] = '';\n" +
                     "$cfg['SaveDir'] = '';\n" +
                     "?>";
-                File.WriteAllText(pmaConfig, pmaConfigContent);
-                Log("phpMyAdmin config.inc.php created with AllowNoPassword=true.");
+                if (keptPmaConfigs.TryGetValue("phpmyadmin", out var keptMain))
+                {
+                    File.WriteAllText(pmaConfig, keptMain);
+                    Log("phpMyAdmin: kept the existing config.inc.php.");
+                }
+                else
+                {
+                    File.WriteAllText(pmaConfig, pmaConfigContent);
+                    Log("phpMyAdmin config.inc.php created with AllowNoPassword=true.");
+                }
             }
 
             // Config for pma56
@@ -773,8 +832,16 @@ namespace DesktopServerSetupPro
                    "$cfg['UploadDir'] = '';\n" +
                    "$cfg['SaveDir'] = '';\n" +
                    "?>";
-                File.WriteAllText(pma56Config, pmaConfigContent);
-                Log("phpMyAdmin 5.6 config.inc.php created.");
+                if (keptPmaConfigs.TryGetValue("phpmyadmin56", out var kept56))
+                {
+                    File.WriteAllText(pma56Config, kept56);
+                    Log("phpMyAdmin 5.6: kept the existing config.inc.php.");
+                }
+                else
+                {
+                    File.WriteAllText(pma56Config, pmaConfigContent);
+                    Log("phpMyAdmin 5.6 config.inc.php created.");
+                }
             }
         }
 
@@ -788,7 +855,7 @@ namespace DesktopServerSetupPro
                 using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopServerPro"))
                 {
                     key.SetValue("DisplayName", "Monrak Desktop Server Pro");
-                    key.SetValue("DisplayVersion", "2.0.1");
+                    key.SetValue("DisplayVersion", "2.1.0");
                     key.SetValue("Publisher", "Monrak Net");
                     key.SetValue("UninstallString", $"\"{uninstallerPath}\" /uninstall");
                     key.SetValue("DisplayIcon", uninstallerPath);
@@ -815,31 +882,10 @@ namespace DesktopServerSetupPro
                 Log("Applying initial database security...");
                 UpdateStatus("Configuring Security...", 99);
 
-                // MariaDB/MySQL Password (Pro uses mysql80)
-                string mysqlBin = Path.Combine(root, "mysql80", "bin", "mysqld.exe");
-                string mysqlClient = Path.Combine(root, "mysql80", "bin", "mysql.exe");
-                if (File.Exists(mysqlBin))
-                {
-                    Log("Applying MySQL security...");
-                    var psi = new ProcessStartInfo(mysqlBin, $"--defaults-file=\"my.ini\" --skip-networking --bootstrap")
-                    {
-                        CreateNoWindow = true,
-                        UseShellExecute = false,
-                        WorkingDirectory = Path.GetDirectoryName(mysqlBin),
-                        RedirectStandardInput = true
-                    };
-
-                    using (var proc = Process.Start(psi))
-                    {
-                        if (proc != null)
-                        {
-                            proc.StandardInput.WriteLine($"ALTER USER 'root'@'localhost' IDENTIFIED BY '{password}';");
-                            proc.StandardInput.WriteLine("FLUSH PRIVILEGES;");
-                            proc.StandardInput.Close();
-                            proc.WaitForExit(10000);
-                        }
-                    }
-                }
+                // MySQL itself needs nothing here: the Manager creates the data folder on its first
+                // start with --initialize-insecure, which leaves root without a password, and a data
+                // folder kept from an earlier install keeps whatever root password it already had.
+                // (An earlier "mysqld --bootstrap" step lived here; MySQL 8 has no such option.)
 
                 // Update phpMyAdmin config (Pro has two PMAs: Core and Legacy)
                 string[] pmaConfigs = {
@@ -867,28 +913,31 @@ namespace DesktopServerSetupPro
             }
         }
 
-        private void KillRunningProcesses()
+        // Stops the stack's processes that run from this installation's folder. A process of the
+        // same name from somewhere else (another stack, another copy, the user's own MySQL) is not
+        // ours and is left running; so is one whose path cannot be read.
+        private void KillRunningProcesses(string root)
         {
-            string[] procs = { 
+            string[] procs = {
                 "DesktopServerManagerGo", "DesktopServerManager", "DesktopServerManagerPro",
-                "rr", "mariadbd", "mysqld", "postgres", "pg_ctl", "php-cgi", "pgAdmin4", 
-                "mysql", "mariadb", "psql", "Standard.exe", "httpd"
+                "rr", "mariadbd", "mysqld", "postgres", "pg_ctl", "php-cgi", "pgAdmin4",
+                "mysql", "mariadb", "psql", "httpd"
             };
+            string prefix = Path.GetFullPath(root).TrimEnd('\\') + "\\";
             foreach (var pName in procs)
             {
-                try
+                foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    var runningProcs = Process.GetProcessesByName(pName);
-                    if (runningProcs.Length > 0)
+                    try
                     {
-                        Log($"Terminating {runningProcs.Length} instance(s) of: {pName}...");
-                        foreach (var p in runningProcs)
-                        {
-                            try { p.Kill(); p.WaitForExit(3000); } catch { }
-                        }
+                        string? path = p.MainModule?.FileName;
+                        if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                        Log($"Stopping {pName} ({path})...");
+                        p.Kill();
+                        p.WaitForExit(5000);
                     }
+                    catch { }
                 }
-                catch { }
             }
         }
 
@@ -899,13 +948,13 @@ namespace DesktopServerSetupPro
                 string self = Application.ExecutablePath;
                 string root = Path.GetDirectoryName(self) ?? "";
                 
-                if (MessageBox.Show("Are you sure you want to uninstall DesktopServer Pro?\n\nThis will stop all running services and remove the application.", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                if (MessageBox.Show($"Are you sure you want to uninstall DesktopServer Pro?\n\nThis stops its services and deletes the whole folder {root}, including your projects in www and your MySQL databases.\n\nCopy anything you want to keep out of that folder first.", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 {
                     return;
                 }
 
             // 1. Kill Processes
-            KillRunningProcesses();
+            KillRunningProcesses(root);
             System.Threading.Thread.Sleep(2000);
 
             // 2. Remove Registry

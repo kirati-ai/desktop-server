@@ -676,7 +676,7 @@ partial class MainForm
         lblPHPTitle.Name = "lblPHPTitle";
         lblPHPTitle.Size = new Size(189, 45);
         lblPHPTitle.TabIndex = 0;
-        lblPHPTitle.Text = "PHP 8.4 🐘";
+        lblPHPTitle.Text = "PHP 8.5 🐘";
         // 
         // pnlDashboard
         // 

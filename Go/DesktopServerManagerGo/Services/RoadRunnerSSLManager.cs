@@ -31,7 +31,7 @@ namespace DesktopServerManagerGo.Services
 
             string[] searchPaths = {
                 Path.Combine(_rootPath, "openssl"),
-                Path.Combine(_rootPath, "php84")
+                Path.Combine(_rootPath, "php85")
             };
 
             foreach (var path in searchPaths)

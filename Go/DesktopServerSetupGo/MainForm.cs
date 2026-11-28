@@ -138,7 +138,7 @@ public partial class MainForm : Form
         try
         {
             Log("Ensuring no conflicting processes are running...");
-            KillRunningProcesses();
+            KillRunningProcesses(rootPath);
             await Task.Delay(1000); // Wait for processes to exit
 
             // Cleanup legacy bin folder to prevent path confusion
@@ -159,13 +159,46 @@ public partial class MainForm : Form
             Directory.CreateDirectory(Path.Combine(rootPath, "www"));
             Directory.CreateDirectory(Path.Combine(rootPath, "tmp", "sessions"));
 
+            // PHP 8.5 (VS17) needs the Microsoft Visual C++ 2015-2026 runtime, and Setup itself runs
+            // PHP (Composer) further down, so it goes in first. Silent; Windows skips it when the
+            // same or a newer one is already installed.
+            UpdateStatus("Installing Visual C++ runtime...", 7);
+            if (!InstallVcRuntime("vc_redist.x64.exe", "Visual C++ 2015-2026"))
+            {
+                MessageBox.Show("The Microsoft Visual C++ 2015-2026 runtime could not be installed.\n\nPHP will not start without it. Install it from Microsoft (search \"Visual C++ Redistributable\") and start the services again.",
+                    "Visual C++ runtime", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
             // Core Extractor
-            await SetupComponent(rootPath, "PHP 8.4 Runtime", "php84_tmp.zip", Path.Combine(rootPath, "php84"), 10, 30, "php.exe");
+            await SetupComponent(rootPath, "PHP 8.5 Runtime", "php85_tmp.zip", Path.Combine(rootPath, "php85"), 10, 30, "php.exe");
+
+            // 2.0 and older ran PHP 8.4 from php84; nothing points there any more.
+            string oldPhp = Path.Combine(rootPath, "php84");
+            if (Directory.Exists(oldPhp) && File.Exists(Path.Combine(rootPath, "php85", "php.exe")))
+            {
+                Log("Removing the previous PHP 8.4 folder (php84)...");
+                try { Directory.Delete(oldPhp, true); } catch (Exception ex) { Log($"Warning: could not remove php84: {ex.Message}"); }
+            }
+
             await SetupComponent(rootPath, "RoadRunner Engine", "roadrunner_tmp.zip", rootPath, 30, 50, "rr.exe");
-            await SetupComponent(rootPath, "MariaDB 11 Database", "mariadb_tmp.zip", Path.Combine(rootPath, "mariadb"), 50, 70, "mariadbd.exe");
-            await SetupComponent(rootPath, "PostgreSQL AI Database", "postgres_tmp.zip", Path.Combine(rootPath, "postgres"), 70, 85, "postgres.exe");
+
+            // The database folders are replaced, the databases are not: each data folder is set
+            // aside before its component is reinstalled and put back afterwards. The kept ones are
+            // left exactly as they were - no re-initialisation, no password or pg_hba.conf reset.
+            string? mariaKept = SetAside(Path.Combine(rootPath, "mariadb", "data"), Path.Combine(rootPath, "mariadb_data_kept"));
+            await SetupComponent(rootPath, "MariaDB 12.3 Database", "mariadb_tmp.zip", Path.Combine(rootPath, "mariadb"), 50, 70, "mariadbd.exe");
+            PutBack(mariaKept, Path.Combine(rootPath, "mariadb", "data"));
+            keptMariaData = mariaKept != null;
+
+            string? pgKept = SetAside(Path.Combine(rootPath, "postgres", "data"), Path.Combine(rootPath, "postgres_data_kept"));
+            await SetupComponent(rootPath, "PostgreSQL 17 Database", "postgres_tmp.zip", Path.Combine(rootPath, "postgres"), 70, 85, "postgres.exe");
+            PutBack(pgKept, Path.Combine(rootPath, "postgres", "data"));
+            keptPgData = pgKept != null;
+
+            string oldPmaConfig = Path.Combine(rootPath, "www", "phpmyadmin", "config.inc.php");
+            string? keptPmaConfig = File.Exists(oldPmaConfig) ? File.ReadAllText(oldPmaConfig) : null;
             await SetupComponent(rootPath, "phpMyAdmin Tool", "pma_tmp.zip", Path.Combine(rootPath, "www", "phpmyadmin"), 85, 95, "index.php");
-            
+
             // Database Configuration
             ConfigureMariaDB(rootPath);
             ConfigurePostgreSQL(rootPath);
@@ -186,14 +219,14 @@ public partial class MainForm : Form
             await ExtractResourceToFileAsync("libcrypto-3-x64.dll", Path.Combine(rootPath, "openssl", "libcrypto-3-x64.dll"));
             await ExtractResourceToFileAsync("libssl-3-x64.dll", Path.Combine(rootPath, "openssl", "libssl-3-x64.dll"));
             
-            // Move any leaked PHP files to php84 if they exist in root (Safety measure)
+            // Move any leaked PHP files to php85 if they exist in root (Safety measure)
             string[] leakedFiles = { "php.exe", "php8.dll", "php8ts.dll", "php-cgi.exe" };
             foreach (var f in leakedFiles)
             {
                 string leak = Path.Combine(rootPath, f);
                 if (File.Exists(leak))
                 {
-                    try { File.Move(leak, Path.Combine(rootPath, "php84", f), true); } catch { }
+                    try { File.Move(leak, Path.Combine(rootPath, "php85", f), true); } catch { }
                 }
             }
 
@@ -209,9 +242,11 @@ public partial class MainForm : Form
                 "$cfg['Servers'][$i]['password'] = '';\n" +
                 "$cfg['Servers'][$i]['AllowNoPassword'] = true;\n" +
                 "?>";
-            File.WriteAllText(pmaConfig, pmaConfigContent);
+            // A config from before the reinstall may hold the password the user gave root.
+            File.WriteAllText(pmaConfig, keptPmaConfig ?? pmaConfigContent);
+            if (keptPmaConfig != null) Log("phpMyAdmin: kept the existing config.inc.php.");
             
-            Log("Optimizing PHP 8.4 configuration (Pro Alignment)...");
+            Log("Optimizing PHP 8.5 configuration (Pro Alignment)...");
             ConfigurePHP(rootPath);
             
             Log("Installing RoadRunner Dependencies...");
@@ -267,38 +302,94 @@ public partial class MainForm : Form
         }
     }
 
-    private void KillRunningProcesses()
+    // Set when a database folder from an earlier install was kept: that database is left exactly
+    // as it was (no init, no password reset, no pg_hba.conf rewrite).
+    private bool keptMariaData;
+    private bool keptPgData;
+
+    // Stops the stack's processes that run from this installation's folder. A process of the
+    // same name from somewhere else (another stack, another copy, the user's own PHP or MySQL)
+    // is not ours and is left running; so is one whose path cannot be read.
+    private void KillRunningProcesses(string root)
     {
-        string[] procs = { 
+        string[] procs = {
             "DesktopServerManagerGo", "DesktopServerManager", "DesktopServerManagerLite", "DesktopServerManagerPro",
-            "rr", "mariadbd", "mysqld", "postgres", "pg_ctl", "php-cgi", "pgAdmin4", 
-            "mysql", "mariadb", "psql", "Standard.exe", "Uninstaller", "php", "httpd"
+            "rr", "mariadbd", "mysqld", "postgres", "pg_ctl", "php-cgi", "pgAdmin4",
+            "mysql", "mariadb", "psql", "Uninstaller", "php", "httpd"
         };
-        int currentPid = Process.GetCurrentProcess().Id;
+        int currentPid = Environment.ProcessId;
+        string prefix = Path.GetFullPath(root).TrimEnd('\\') + "\\";
 
         foreach (var pName in procs)
         {
-            try
+            foreach (var p in Process.GetProcessesByName(pName))
             {
-                var runningProcs = Process.GetProcessesByName(pName);
-                if (runningProcs.Length > 0)
+                try
                 {
-                    Log($"Terminating {runningProcs.Length} instance(s) of: {pName}...");
-                    foreach (var p in runningProcs)
-                    {
-                        try 
-                        { 
-                            if (p.Id == currentPid) continue;
-
-                            // Use tree killing to ensure children are gone
-                            p.Kill(true); 
-                            p.WaitForExit(3000); 
-                        } 
-                        catch { }
-                    }
+                    if (p.Id == currentPid) continue;
+                    string? path = p.MainModule?.FileName;
+                    if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    Log($"Stopping {pName} ({path})...");
+                    // Tree kill, so the children (php-cgi under rr, postgres workers) go too
+                    p.Kill(true);
+                    p.WaitForExit(3000);
                 }
+                catch { }
             }
-            catch { }
+        }
+    }
+
+    // Moves an existing folder out of harm's way; returns where it went, or null if there was none.
+    private string? SetAside(string folder, string keepAt)
+    {
+        if (!Directory.Exists(folder)) return null;
+        if (Directory.Exists(keepAt))
+        {
+            // Left by an install that stopped halfway: that copy is the user's data, never overwrite it.
+            Log($"Kept data from an earlier attempt is still at {keepAt}; leaving {folder} where it is.");
+            throw new IOException($"Your databases from an earlier install attempt are in {keepAt}. Move them back to {folder} (or out of the way) and run Setup again.");
+        }
+        Log($"Keeping existing databases: {folder} -> {keepAt}");
+        Directory.Move(folder, keepAt);
+        return keepAt;
+    }
+
+    private void PutBack(string? kept, string folder)
+    {
+        if (kept == null) return;
+        if (Directory.Exists(folder))
+        {
+            // A bundle never ships a data folder, but never mix two: keep the user's, park the other.
+            string stray = folder + "_bundled_" + DateTime.Now.ToString("yyyyMMddHHmmss");
+            Directory.Move(folder, stray);
+            Log($"Bundled data folder moved aside to {stray}");
+        }
+        Directory.Move(kept, folder);
+        Log($"Existing databases restored to {folder}");
+    }
+
+    // Runs the bundled Microsoft redistributable silently. Exit codes that mean "fine": 0, 1638
+    // (this or a newer version is already installed), 3010 and 1641 (done, restart pending).
+    private bool InstallVcRuntime(string resourceName, string label)
+    {
+        try
+        {
+            string exe = Path.Combine(Path.GetTempPath(), resourceName);
+            ExtractResourceToFile(resourceName, exe);
+            Log($"Installing {label} ({resourceName} /install /quiet /norestart)...");
+            using var proc = Process.Start(new ProcessStartInfo(exe, "/install /quiet /norestart") { UseShellExecute = true });
+            if (proc == null) return false;
+            proc.WaitForExit();
+            int code = proc.ExitCode;
+            try { File.Delete(exe); } catch { }
+            bool ok = code is 0 or 1638 or 3010 or 1641;
+            Log($"{label}: exit code {code}{(ok ? "" : " (failed)")}");
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            Log($"{label} not installed: {ex.Message}");
+            return false;
         }
     }
 
@@ -350,7 +441,7 @@ public partial class MainForm : Form
                     if (i < 2) 
                     {
                         Log("Retrying in 2 seconds... Ensuring processes are killed.");
-                        KillRunningProcesses(); // More aggressive kill
+                        KillRunningProcesses(root); // More aggressive kill
                         await Task.Delay(2000);
                     }
                     else throw; // Fail on last attempt
@@ -572,7 +663,7 @@ public partial class MainForm : Form
             using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DesktopServerGo"))
             {
                 key.SetValue("DisplayName", "Monrak Desktop Server Go!");
-                key.SetValue("DisplayVersion", "2.0.1");
+                key.SetValue("DisplayVersion", "2.1.0");
                 key.SetValue("Publisher", "Monrak Net");
                 key.SetValue("UninstallString", $"\"{uninstallerPath}\" /uninstall");
                 key.SetValue("DisplayIcon", uninstallerPath);
@@ -593,15 +684,15 @@ public partial class MainForm : Form
         try
         {
             
-            if (MessageBox.Show("Are you sure you want to uninstall Monrak Desktop Server Go!?\n\nThis will stop all running services and remove all application files.", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            if (MessageBox.Show($"Are you sure you want to uninstall Monrak Desktop Server Go!?\n\nThis stops its services and deletes the whole folder {root}, including your projects in www and your MariaDB and PostgreSQL databases.\n\nCopy anything you want to keep out of that folder first.", "Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             {
                 return;
             }
 
             // 1. Kill Processes — do it twice for thoroughness
-            KillRunningProcesses();
+            KillRunningProcesses(root);
             System.Threading.Thread.Sleep(2000);
-            KillRunningProcesses();
+            KillRunningProcesses(root);
             System.Threading.Thread.Sleep(1000);
 
             // 2. Remove Registry
@@ -762,8 +853,8 @@ del ""%~f0""
     {
         try
         {
-            // PHP is extracted to php84 in the Go version
-            string phpRoot = Path.Combine(root, "php84");
+            // PHP is extracted to php85 in the Go version
+            string phpRoot = Path.Combine(root, "php85");
             string iniPath = Path.Combine(phpRoot, "php.ini");
             string absoluteExtDir = Path.Combine(phpRoot, "ext").Replace("\\", "/");
             string absoluteTmpDir = Path.Combine(root, "tmp").Replace("\\", "/");
@@ -810,7 +901,7 @@ del ""%~f0""
                     ("cgi.fix_pathinfo", "1"));
 
                 File.WriteAllText(iniPath, ini);
-                Log("SUCCESS: PHP 8.4 configured from template (High Performance Mode).");
+                Log("SUCCESS: PHP 8.5 configured from template (High Performance Mode).");
             }
             else
             {
@@ -842,7 +933,9 @@ del ""%~f0""
                 sb.AppendLine("date.timezone = Asia/Bangkok");
                 sb.AppendLine();
                 sb.AppendLine("; === OpCache ===");
-                sb.AppendLine("zend_extension=opcache");
+                // Built into PHP 8.5 and later (no DLL to load); a separate DLL before that.
+                if (File.Exists(Path.Combine(phpRoot, "ext", "php_opcache.dll")))
+                    sb.AppendLine("zend_extension=opcache");
                 sb.AppendLine("[opcache]");
                 sb.AppendLine("opcache.enable=1");
                 sb.AppendLine("opcache.enable_cli=1");
@@ -868,7 +961,7 @@ del ""%~f0""
                 }
 
                 File.WriteAllText(iniPath, sb.ToString());
-                Log("SUCCESS: PHP 8.4 configured with generated php.ini (High Performance Mode).");
+                Log("SUCCESS: PHP 8.5 configured with generated php.ini (High Performance Mode).");
             }
         }
         catch (Exception ex)
@@ -951,7 +1044,9 @@ plugin-dir={Path.Combine(mariaRoot, "lib", "plugin").Replace("\\", "/")}
                 Log("MariaDB configured successfully.");
             }
             
-            string installDb = Path.Combine(mariaRoot, "bin", "mysql_install_db.exe");
+            // mariadb-install-db is the tool's name since 10.4; mysql_install_db is the old alias.
+            string installDb = Path.Combine(mariaRoot, "bin", "mariadb-install-db.exe");
+            if (!File.Exists(installDb)) installDb = Path.Combine(mariaRoot, "bin", "mysql_install_db.exe");
             if (File.Exists(installDb) && Directory.GetFiles(dataDir).Length == 0 && Directory.GetDirectories(dataDir).Length == 0)
             {
                 Log("Initializing MariaDB data directory...");
@@ -1062,8 +1157,8 @@ plugin-dir={Path.Combine(mariaRoot, "lib", "plugin").Replace("\\", "/")}
             string composerJsonPath = Path.Combine(root, "composer.json");
             string composerJson = @"{
     ""require"": {
-        ""spiral/roadrunner-worker"": ""^3.0"",
-        ""spiral/roadrunner-http"": ""^3.0"",
+        ""spiral/roadrunner-worker"": ""^3.8"",
+        ""spiral/roadrunner-http"": ""^4.2"",
         ""nyholm/psr7"": ""^1.8""
     },
     ""autoload"": {
@@ -1073,19 +1168,29 @@ plugin-dir={Path.Combine(mariaRoot, "lib", "plugin").Replace("\\", "/")}
     },
     ""config"": {
         ""platform"": {
-            ""php"": ""8.4.28""
+            ""php"": ""8.5.13""
         }
     }
 }";
             File.WriteAllText(composerJsonPath, composerJson);
 
+            // A lock file from an earlier install pins the old RoadRunner packages, and "composer
+            // install" would keep installing those instead of what composer.json now asks for.
+            string composerLock = Path.Combine(root, "composer.lock");
+            if (File.Exists(composerLock)) File.Delete(composerLock);
+
+            // Always the bundled Composer, so a reinstall also updates the one an older install left.
             string composerPhar = Path.Combine(root, "composer.phar");
-            if (!File.Exists(composerPhar))
+            bool hadComposer = File.Exists(composerPhar);
             {
                 Log("Extracting bundled composer.phar...");
-                try 
+                try
                 {
                     ExtractResourceToFile("composer.phar", composerPhar);
+                }
+                catch (Exception extractEx) when (hadComposer)
+                {
+                    Log($"Could not replace composer.phar ({extractEx.Message}); using the existing one.");
                 }
                 catch (Exception extractEx)
                 {
@@ -1105,7 +1210,7 @@ plugin-dir={Path.Combine(mariaRoot, "lib", "plugin").Replace("\\", "/")}
             }
 
             Log("Running composer install...");
-            string phpExe = Path.Combine(root, "php84", "php.exe");
+            string phpExe = Path.Combine(root, "php85", "php.exe");
             
             var psi = new ProcessStartInfo(phpExe, $"composer.phar install --no-dev --prefer-dist --optimize-autoloader")
             {
@@ -1156,7 +1261,8 @@ plugin-dir={Path.Combine(mariaRoot, "lib", "plugin").Replace("\\", "/")}
 
             // 1. MariaDB Password
             string mariaBin = Path.Combine(root, "mariadb", "bin", "mariadbd.exe");
-            if (File.Exists(mariaBin))
+            if (keptMariaData) Log("MariaDB: databases kept from the earlier install; root password left as it was.");
+            if (File.Exists(mariaBin) && !keptMariaData)
             {
                 Log("Applying MariaDB security (Targeting Empty Password for PMA)...");
                 var psiMaria = new ProcessStartInfo(mariaBin, $"--defaults-file=\"../my.ini\" --skip-networking --bootstrap")
@@ -1183,7 +1289,8 @@ plugin-dir={Path.Combine(mariaRoot, "lib", "plugin").Replace("\\", "/")}
             string pgCtl = Path.Combine(root, "postgres", "bin", "pg_ctl.exe");
             string dataDir = Path.Combine(root, "postgres", "data");
 
-            if (File.Exists(pgCtl) && Directory.Exists(dataDir))
+            if (keptPgData) Log("PostgreSQL: databases kept from the earlier install; password and pg_hba.conf left as they were.");
+            if (File.Exists(pgCtl) && Directory.Exists(dataDir) && !keptPgData)
             {
                 Log("Applying PostgreSQL security...");
                 Process.Start(new ProcessStartInfo(pgCtl, $"start -D \"{dataDir}\" -w") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(pgCtl) })?.WaitForExit(15000);

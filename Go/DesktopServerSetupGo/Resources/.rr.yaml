@@ -4,12 +4,13 @@ rpc:
   listen: tcp://127.0.0.1:6001
 
 server:
-  command: "php84\\php.exe -d display_errors=stderr worker.php"
+  command: "php85\\php.exe -d display_errors=stderr worker.php"
   relay: pipes
 
 http:
   address: :8080
-  middleware: [static, gzip]
+  # RoadRunner v3 runs middleware left to right: gzip wraps static, as before
+  middleware: [gzip, static]
   static:
     dir: "www"
     forbid: [".php", ".yaml"]
@@ -22,5 +23,4 @@ http:
 logs:
   mode: production
   level: error
-  encoding: console
-  output: stderr
+  output: [stderr]

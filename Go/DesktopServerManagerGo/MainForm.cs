@@ -54,7 +54,7 @@ public partial class MainForm : Form
         };
 
         // Configuration and Logs
-        btnViewPhpIni.Click += (s, e) => OpenInNotepad("php84\\php.ini");
+        btnViewPhpIni.Click += (s, e) => OpenInNotepad("php85\\php.ini");
         btnLogRoadRunner.Click += (s, e) => OpenInNotepad("roadrunner.log");
         btnLogMaria.Click += (s, e) => OpenInNotepad("mariadb\\data\\DESKTOP.err");
         btnLogPostgres.Click += (s, e) => OpenInNotepad("postgres\\data\\log\\postgresql.log");
